@@ -82,11 +82,14 @@ python training/train.py --data datasets/traffic12/data.yaml \
 2. 一份 `yolo11m.pt` 权重文件，并放在项目根目录
 3. 能够访问 Python 包源的网络环境
 
-模型权重没有直接放入 Git 历史，而是作为 GitHub Release 附件提供：
+模型权重的分发方式按体积分两类：
 
-- [下载 yolo11m.pt（Release）](https://github.com/Boye1014/software-engineering-coursework/releases/latest/download/yolo11m.pt)
-
-下载后请将 `yolo11m.pt` 放到项目根目录，与 `app.py` 同级。
+- **随仓库提交**（克隆即可用，测试依赖）：`yolo11n.pt`（COCO 轻量预训练，测试基线）、
+  `models/traffic_yolo11n.pt`（4 类自训）、`models/traffic12_yolo11n.pt`（12 类自训）。
+  后两者为自训产出，无法自动下载。
+- **Release 附件**：`yolo11m.pt`（约 39 MB，界面默认模型），也可由 ultralytics
+  首次运行自动下载。需要时自行放到项目根目录，与 `app.py` 同级：
+  [下载 yolo11m.pt（Release）](https://github.com/Boye1014/software-engineering-coursework/releases/latest/download/yolo11m.pt)
 
 ## 快速开始
 
