@@ -10,6 +10,7 @@ import app as app_module
 from conftest import MODEL_COCO, MODEL_SELF_12, MODEL_SELF_4
 
 CLASS_BUTTON = re.compile(r'title="添加 ([^"]+)"')
+MODEL_SELECT = re.compile(r'<select id="modelSelect".*?</select>', re.S)
 MODEL_OPTION = re.compile(r'<option value="([^"]*)"')
 
 
@@ -29,8 +30,10 @@ def test_index_renders_all_core_classes(client):
 
 def test_index_renders_model_selector(client):
     html = client.get("/").data.decode("utf-8")
-    values = MODEL_OPTION.findall(html)
-    assert values, "页面必须有检测模型下拉"
+    block = MODEL_SELECT.search(html)
+    assert block, "页面必须有检测模型下拉"
+    values = MODEL_OPTION.findall(block.group(0))
+    assert values, "模型下拉至少要有一个选项"
     available = {item["id"] for item in app_module.available_models()}
     assert set(values) <= available | {""}
 

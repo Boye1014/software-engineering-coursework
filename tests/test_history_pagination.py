@@ -6,6 +6,8 @@ import json
 import sqlite3
 
 import app as app_module
+import storage
+from conftest import IMAGE_CAR
 
 
 def _insert_record(record_id: str, *, media_type: str = "image", created_at: str, name: str = None):
@@ -163,3 +165,76 @@ def test_history_indexes_are_created(client):
         "idx_detections_media_type",
         "idx_detections_model",
     } <= names
+
+
+def test_detail_returns_objects_for_image(client, post_image, sandbox):
+    """图片记录详情应带逐框清单，字段与检测结果一致。"""
+    payload = post_image(IMAGE_CAR, conf="0.3").get_json()
+    body = client.get(f"/api/history/{payload['id']}").get_json()
+
+    assert body["media_type"] == "image"
+    assert body["objects_total"] == payload["detection_count"]
+    assert isinstance(body["objects"], list)
+    assert body["objects"], "图片记录应落库逐框结果"
+    first = body["objects"][0]
+    assert set(first) == {"class_id", "class_name", "confidence", "box"}
+    assert len(first["box"]) == 4
+
+
+def test_detail_objects_for_video_stay_summary_only(client, short_clip, wait_job):
+    """视频逐帧数据量大，只保留汇总，不返回逐框清单。"""
+    with open(short_clip, "rb") as handle:
+        response = client.post(
+            "/api/detect",
+            data={"file": (handle, "clip.mp4"), "conf": "0.4"},
+            content_type="multipart/form-data",
+        )
+    job_id = response.get_json()["job_id"]
+    wait_job(job_id)
+
+    body = client.get(f"/api/history/{job_id}").get_json()
+
+    assert body["media_type"] == "video"
+    assert body["objects"] == []
+    assert body["objects_truncated"] is False
+
+
+def test_detail_marks_truncated_when_boxes_exceed_cap(client):
+    """逐框条数超过上限时落库前 50 条并标记截断。"""
+    objects = [
+        {"class_id": 0, "class_name": "person", "confidence": 0.9, "box": [1, 2, 3, 4]}
+        for _ in range(60)
+    ]
+    storage.insert_detection(
+        app_module.DATABASE_PATH,
+        record_id="big-1",
+        original_name="big.jpg",
+        media_type="image",
+        result_filename="big.jpg",
+        created_at="2026-11-20 10:00:00",
+        conf=0.25,
+        iou=0.45,
+        selected_classes=["person"],
+        detection_count=60,
+        elapsed_seconds=0.1,
+        device="cpu",
+        model="yolo11n",
+        detections=objects,
+    )
+
+    body = client.get("/api/history/big-1").get_json()
+
+    assert len(body["objects"]) == storage.MAX_STORED_OBJECTS
+    assert body["objects_total"] == 60
+    assert body["objects_truncated"] is True
+
+
+def test_detail_without_objects_still_works(client):
+    """旧记录（未写逐框字段）详情仍可用，objects 为空并标记清单不完整。"""
+    _insert_record("legacy-1", created_at="2026-11-21 10:00:00")
+
+    body = client.get("/api/history/legacy-1").get_json()
+
+    assert body["objects"] == []
+    assert body["objects_total"] == 1
+    assert body["objects_truncated"] is True

@@ -20,10 +20,12 @@ def test_video_submission_is_accepted(client, short_clip):
     response = _submit(client, short_clip, conf="0.4")
     assert response.status_code == 202, "视频任务应立即返回 202 而不是阻塞等待"
     payload = response.get_json()
-    assert payload["status"] == "queued"
+    # 单工作线程可能在本机立即取走任务，queued 与 processing 都属正常
+    assert payload["status"] in {"queued", "processing"}
     assert payload["job_id"]
     assert payload["media_type"] == "video"
-    assert payload["progress"] == 0
+    if payload["status"] == "queued":
+        assert payload["progress"] == 0
 
 
 def test_video_job_completes(client, short_clip, wait_job):
