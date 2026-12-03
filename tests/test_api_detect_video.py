@@ -120,3 +120,29 @@ def test_corrupt_video_reports_error(client, post_raw):
 def test_jobs_registry_is_cleared_between_tests():
     with app_module.JOBS_LOCK:
         assert app_module.JOBS == {}
+
+
+def test_video_queue_runs_one_job_at_a_time(client, short_clip):
+    """并发提交多个视频时，任何时刻最多只有一个任务处于 processing。
+
+    这条用例不依赖提交瞬间的状态，而是对“单工作线程串行”这一设计约束做
+    不变量检查：轮询期间反复采样，processing 的任务数不得大于 1。
+    """
+    job_ids = [
+        _submit(client, short_clip, conf="0.5").get_json()["job_id"] for _ in range(3)
+    ]
+
+    max_processing = 0
+    for _ in range(40):
+        statuses = [
+            client.get(f"/api/detect/{job_id}").get_json().get("status")
+            for job_id in job_ids
+        ]
+        max_processing = max(max_processing, statuses.count("processing"))
+        if all(status in {"complete", "error"} for status in statuses):
+            break
+        time.sleep(0.3)
+
+    assert max_processing <= 1, "同一时刻不应有多个视频任务并行处理"
+    final = [client.get(f"/api/detect/{job_id}").get_json()["status"] for job_id in job_ids]
+    assert final.count("complete") >= 1

@@ -10,11 +10,16 @@ runs/
 .DS_Store
 test.jpg
 
-# 模型权重：体积大，统一走 Release 附件分发，不要进仓库
+# 模型权重：默认不入库（官方权重可由 ultralytics 自动下载，大模型走 Release）
 *.pt
 *.onnx
 *.engine
 *.torchscript
+
+# 例外：测试基线与自训权重无法自动获取，随仓库提交以保证他人克隆后可复现
+!yolo11n.pt
+!models/traffic_yolo11n.pt
+!models/traffic12_yolo11n.pt
 
 # 保留自训练产出目录的结构说明（权重本身仍被 *.pt 忽略）
 !models/.gitkeep
