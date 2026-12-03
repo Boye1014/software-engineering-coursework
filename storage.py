@@ -10,6 +10,9 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "detections.db"
 
+# 图片记录最多落库的逐框条数，避免历史详情过大
+MAX_STORED_OBJECTS = 50
+
 # 支撑历史记录分页、按类型/时间/模型筛选的索引
 INDEX_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS idx_detections_created_at ON detections(created_at DESC)",
@@ -45,6 +48,10 @@ def init_database(database_path: Path = DATABASE_PATH) -> None:
             connection.execute(
                 "ALTER TABLE detections ADD COLUMN model TEXT NOT NULL DEFAULT ''"
             )
+        if "detections_json" not in columns:
+            connection.execute(
+                "ALTER TABLE detections ADD COLUMN detections_json TEXT NOT NULL DEFAULT '[]'"
+            )
         # 历史记录分页与筛选依赖的索引，重复执行不会报错
         for statement in INDEX_STATEMENTS:
             connection.execute(statement)
@@ -65,14 +72,16 @@ def insert_detection(
     elapsed_seconds: float,
     device: str,
     model: str,
+    detections: list[dict[str, object]] | None = None,
 ) -> None:
     with sqlite3.connect(database_path) as connection:
         connection.execute(
             """
             INSERT INTO detections
             (id, original_name, media_type, result_filename, created_at, conf, iou,
-             selected_classes, detection_count, elapsed_seconds, device, model)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             selected_classes, detection_count, elapsed_seconds, device, model,
+             detections_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record_id,
@@ -87,6 +96,9 @@ def insert_detection(
                 elapsed_seconds,
                 device,
                 model,
+                json.dumps(
+                    (detections or [])[:MAX_STORED_OBJECTS], ensure_ascii=False
+                ),
             ),
         )
 
@@ -162,13 +174,28 @@ def query_detections(
 
 
 def get_detection(database_path: Path, record_id: str) -> dict[str, object] | None:
-    """按记录 ID 查询单条检测记录，不存在时返回 None。"""
+    """按记录 ID 查询单条检测记录（含逐框清单），不存在时返回 None。"""
     with sqlite3.connect(database_path) as connection:
         connection.row_factory = sqlite3.Row
         row = connection.execute(
             "SELECT * FROM detections WHERE id = ?", (record_id,)
         ).fetchone()
-    return _record_from_row(row) if row is not None else None
+    if row is None:
+        return None
+    record = _record_from_row(row)
+    raw = row["detections_json"] if "detections_json" in row.keys() else "[]"
+    try:
+        objects = json.loads(raw or "[]")
+    except json.JSONDecodeError:
+        objects = []
+    if not isinstance(objects, list):
+        objects = []
+    total = int(record["detection_count"])
+    record["objects"] = objects
+    record["objects_total"] = total
+    # 视频按设计只存汇总，不视为截断；图片缺条目才算清单不完整
+    record["objects_truncated"] = False if record["media_type"] == "video" else total > len(objects)
+    return record
 
 
 def list_detections(database_path: Path, limit: int = 50) -> list[dict[str, object]]:

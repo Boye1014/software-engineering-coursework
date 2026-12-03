@@ -525,6 +525,28 @@
         return params.toString();
     };
 
+    const renderObjects = (record) => {
+        const objects = Array.isArray(record.objects) ? record.objects : [];
+        if (record.media_type !== "image") {
+            return `<p class="objects-note">视频记录逐帧结果保存在结果文件中，此处只给出汇总。</p>`;
+        }
+        if (!objects.length) {
+            const note = record.objects_total > 0
+                ? "该记录未保存逐框清单（旧版本产生的记录）。"
+                : "该图片未检出目标。";
+            return `<p class="objects-note">${note}</p>`;
+        }
+        const head = `<tr><th>#</th><th>类别</th><th>置信度</th><th>边界框（x1, y1, x2, y2）</th></tr>`;
+        const body = objects.map((item, index) => {
+            const box = Array.isArray(item.box) ? item.box.join(", ") : "";
+            return `<tr><td>${index + 1}</td><td>${escapeHtml(String(item.class_name ?? ""))}</td><td>${Number(item.confidence ?? 0).toFixed(3)}</td><td>${escapeHtml(box)}</td></tr>`;
+        }).join("");
+        const note = record.objects_truncated
+            ? `<p class="objects-note">共检出 ${record.objects_total} 个目标，仅显示前 ${objects.length} 个，完整结果见结果文件。</p>`
+            : `<p class="objects-note">共 ${objects.length} 个目标。</p>`;
+        return `${note}<table class="objects-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+    };
+
     const showHistoryDetail = (record) => {
         detailTitle.textContent = record.original_name || "记录详情";
         const classes = record.selected_classes?.length ? record.selected_classes.join("、") : "全部类别";
@@ -543,7 +565,7 @@
         ];
         detailBody.innerHTML = rows
             .map(([label, value]) => `<div class="detail-row"><span>${escapeHtml(label)}</span><b>${escapeHtml(String(value))}</b></div>`)
-            .join("");
+            .join("") + renderObjects(record);
         historyDetail.classList.remove("hidden");
         historyDetail.scrollIntoView({ behavior: "smooth", block: "nearest" });
     };

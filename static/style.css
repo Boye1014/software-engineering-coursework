@@ -126,3 +126,10 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .history-pager .text-button:disabled { color: #b3bcb4; border-color: #eef1ec; cursor: not-allowed; }
 .pager-total { color: #91a095; font: 9px "DM Mono", monospace; }
 @media (max-width: 700px) { .history-filters { gap: 8px; } .filter-keyword input { min-width: 100%; } .detail-grid { grid-template-columns: 1fr; } }
+
+/* 详情中的逐框清单 */
+.objects-note { margin: 10px 0 6px; color: #7c8b7f; font-size: 10px; }
+.objects-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.objects-table th { padding: 6px 8px; color: #52675a; background: #eef5ea; border: 1px solid #dfe9da; font-weight: 600; text-align: left; }
+.objects-table td { padding: 5px 8px; color: var(--ink); border: 1px solid #edf2ea; }
+.objects-table tr:nth-child(even) td { background: #fafcf8; }

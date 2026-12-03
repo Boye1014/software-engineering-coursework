@@ -442,6 +442,8 @@ def register_routes(app: Flask, runtime_config: Callable[[], RuntimeConfig]) -> 
             elapsed_seconds=elapsed,
             device=str(inference.current_device()),
             model=model_label,
+            # 图片保留逐框清单供历史详情查看；视频逐帧数据量大，只存汇总
+            detections=detections if media_type == "image" else None,
         )
 
         return jsonify(
