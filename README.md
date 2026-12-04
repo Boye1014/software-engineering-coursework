@@ -93,7 +93,18 @@ python training/train.py --data datasets/traffic12/data.yaml \
 
 ## 快速开始
 
-### macOS / Linux
+### 一键启动（推荐）
+
+项目根目录提供构建脚本，首次运行会自动创建虚拟环境、安装依赖并打开浏览器：
+
+- Windows：双击 `start.bat`
+- macOS / Linux：`./start.sh`
+
+浏览器访问 <http://127.0.0.1:5000>，关闭窗口即停止服务。
+
+### 手动启动
+
+#### macOS / Linux
 
 在项目根目录执行：
 
@@ -105,7 +116,7 @@ python3 -m pip install -r requirements.txt
 python3 app.py
 ```
 
-### Windows PowerShell
+#### Windows PowerShell
 
 ```powershell
 py -3 -m venv .venv
