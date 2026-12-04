@@ -225,3 +225,65 @@ def result_path(result_dir: Path, filename: str) -> Path | None:
     """Return an existing result path after stripping any supplied directory."""
     path = Path(result_dir) / Path(filename).name
     return path if path.exists() else None
+
+
+def delete_detections(
+    database_path: Path, result_dir: Path, record_ids: list[str]
+) -> tuple[int, list[str]]:
+    """批量删除记录并清理结果文件，返回（删除条数，未找到的 ID 列表）。"""
+    unique_ids = [str(item) for item in dict.fromkeys(record_ids) if str(item)]
+    if not unique_ids:
+        return 0, []
+    placeholders = ",".join("?" for _ in unique_ids)
+    with sqlite3.connect(database_path) as connection:
+        rows = connection.execute(
+            f"SELECT id, result_filename FROM detections WHERE id IN ({placeholders})",
+            unique_ids,
+        ).fetchall()
+        found = {row[0] for row in rows}
+        if found:
+            connection.execute(
+                f"DELETE FROM detections WHERE id IN ({', '.join('?' for _ in found)})",
+                list(found),
+            )
+    for _record_id, filename in rows:
+        (Path(result_dir) / Path(filename).name).unlink(missing_ok=True)
+    missing = [item for item in unique_ids if item not in found]
+    return len(found), missing
+
+
+def list_all_detections(
+    database_path: Path,
+    *,
+    media_type: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    keyword: str | None = None,
+    limit: int = 5000,
+) -> list[dict[str, object]]:
+    """按筛选条件取出全部记录（不分页），用于导出与打包下载。"""
+    where, params = _filter_clause(media_type, date_from, date_to, keyword)
+    with sqlite3.connect(database_path) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            f"SELECT * FROM detections{where} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            [*params, limit],
+        ).fetchall()
+    return [_record_from_row(row) for row in rows]
+
+
+def get_detections_by_ids(
+    database_path: Path, record_ids: list[str]
+) -> list[dict[str, object]]:
+    """按 ID 批量取记录，顺序与传入顺序一致，忽略不存在的 ID。"""
+    unique_ids = [str(item) for item in dict.fromkeys(record_ids) if str(item)]
+    if not unique_ids:
+        return []
+    placeholders = ",".join("?" for _ in unique_ids)
+    with sqlite3.connect(database_path) as connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            f"SELECT * FROM detections WHERE id IN ({placeholders})", unique_ids
+        ).fetchall()
+    by_id = {row["id"]: _record_from_row(row) for row in rows}
+    return [by_id[item] for item in unique_ids if item in by_id]

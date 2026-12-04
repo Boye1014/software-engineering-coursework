@@ -2,17 +2,29 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import logging
 import queue
 import threading
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, TypedDict
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory
+from flask import (
+    Flask,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    send_from_directory,
+)
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
@@ -63,6 +75,7 @@ def _refresh_queue_positions() -> None:
 
 DEFAULT_PAGE_SIZE = 12
 MAX_PAGE_SIZE = 50
+MAX_BATCH_DELETE = 200
 
 
 def _positive_int(raw: str | None, fallback: int) -> int:
@@ -84,6 +97,46 @@ def _parse_date(raw: str | None) -> str | None | bool:
     except ValueError:
         return False
     return text
+
+
+def _history_filters():
+    """解析历史记录的筛选参数，返回（条件字典, 错误响应）。"""
+    media_type = (request.args.get("media_type") or "").strip() or None
+    if media_type not in (None, "image", "video"):
+        return None, (jsonify({"error": "media_type 只能是 image 或 video。"}), 400)
+    date_from = _parse_date(request.args.get("date_from"))
+    date_to = _parse_date(request.args.get("date_to"))
+    if date_from is False or date_to is False:
+        return None, (jsonify({"error": "日期格式应为 YYYY-MM-DD。"}), 400)
+    return {
+        "media_type": media_type,
+        "date_from": date_from,
+        "date_to": date_to,
+        "keyword": (request.args.get("keyword") or "").strip() or None,
+    }, None
+
+
+CSV_HEADER = [
+    "记录编号", "原文件名", "媒体类型", "检测时间", "置信度阈值", "IoU 阈值",
+    "类别集合", "检出数", "耗时(秒)", "运行设备", "模型",
+]
+
+
+def _csv_row(record: dict[str, object]) -> list[object]:
+    classes = record.get("selected_classes") or []
+    return [
+        record.get("id", ""),
+        record.get("original_name", ""),
+        "图片" if record.get("media_type") == "image" else "视频",
+        record.get("created_at", ""),
+        record.get("conf", ""),
+        record.get("iou", ""),
+        "、".join(str(item) for item in classes) if classes else "全部类别",
+        record.get("detection_count", ""),
+        record.get("elapsed_seconds", ""),
+        record.get("device", ""),
+        record.get("model", ""),
+    ]
 
 
 def _attach_urls(record: dict[str, object]) -> dict[str, object]:
@@ -278,25 +331,15 @@ def register_routes(app: Flask, runtime_config: Callable[[], RuntimeConfig]) -> 
         page = _positive_int(request.args.get("page"), 1)
         page_size = min(_positive_int(request.args.get("page_size"), DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
 
-        media_type = (request.args.get("media_type") or "").strip() or None
-        if media_type not in (None, "image", "video"):
-            return jsonify({"error": "media_type 只能是 image 或 video。"}), 400
-
-        date_from = _parse_date(request.args.get("date_from"))
-        date_to = _parse_date(request.args.get("date_to"))
-        if date_from is False or date_to is False:
-            return jsonify({"error": "日期格式应为 YYYY-MM-DD。"}), 400
-
-        keyword = (request.args.get("keyword") or "").strip() or None
+        filters, error = _history_filters()
+        if error:
+            return error
 
         items, total = storage.query_detections(
             config["DATABASE_PATH"],
             page=page,
             page_size=page_size,
-            media_type=media_type,
-            date_from=date_from,
-            date_to=date_to,
-            keyword=keyword,
+            **filters,
         )
         pages = max((total + page_size - 1) // page_size, 1)
         return jsonify(
@@ -308,6 +351,86 @@ def register_routes(app: Flask, runtime_config: Callable[[], RuntimeConfig]) -> 
                 "pages": pages,
             }
         )
+
+    @app.post("/api/history/batch-delete")
+    def batch_delete_history():
+        """批量删除历史记录，同时清理结果文件。"""
+        payload = request.get_json(silent=True) or {}
+        ids = payload.get("ids")
+        if not isinstance(ids, list) or not ids:
+            return jsonify({"error": "请提供要删除的记录 ID 列表。"}), 400
+        if len(ids) > MAX_BATCH_DELETE:
+            return jsonify({"error": f"单次最多删除 {MAX_BATCH_DELETE} 条记录。"}), 400
+        config = runtime_config()
+        deleted, missing = storage.delete_detections(
+            config["DATABASE_PATH"], config["RESULT_DIR"], ids
+        )
+        return jsonify({"deleted": deleted, "missing": missing})
+
+    @app.get("/api/history/export")
+    def export_history():
+        """按当前筛选条件导出记录清单（CSV，带 BOM 便于 Excel 直接打开）。"""
+        config = runtime_config()
+        filters, error = _history_filters()
+        if error:
+            return error
+        records = storage.list_all_detections(config["DATABASE_PATH"], **filters)
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer)
+        writer.writerow(CSV_HEADER)
+        for record in records:
+            writer.writerow(_csv_row(record))
+        payload = ("\ufeff" + buffer.getvalue()).encode("utf-8")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        return send_file(
+            io.BytesIO(payload),
+            mimetype="text/csv",
+            as_attachment=True,
+            download_name=f"detections_{stamp}.csv",
+        )
+
+    @app.get("/api/history/package")
+    def package_history():
+        """把选中记录（缺省为当前筛选结果）的结果文件打成 zip，附 manifest.csv。"""
+        config = runtime_config()
+        raw_ids = (request.args.get("ids") or "").strip()
+        if raw_ids:
+            ids = [item for item in (part.strip() for part in raw_ids.split(",")) if item]
+            records = storage.get_detections_by_ids(config["DATABASE_PATH"], ids)
+        else:
+            filters, error = _history_filters()
+            if error:
+                return error
+            records = storage.list_all_detections(config["DATABASE_PATH"], **filters)
+        if not records:
+            return jsonify({"error": "没有可打包的记录。"}), 400
+
+        buffer = io.BytesIO()
+        manifest = io.StringIO(newline="")
+        writer = csv.writer(manifest)
+        writer.writerow(CSV_HEADER)
+        missing = 0
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for record in records:
+                path = storage.result_path(
+                    config["RESULT_DIR"], str(record["result_filename"])
+                )
+                if path is not None:
+                    bundle.write(path, arcname=f"results/{path.name}")
+                else:
+                    missing += 1
+                writer.writerow(_csv_row(record))
+            bundle.writestr("manifest.csv", "\ufeff" + manifest.getvalue())
+        buffer.seek(0)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        response = send_file(
+            buffer,
+            mimetype="application/zip",
+            as_attachment=True,
+            download_name=f"detection_results_{stamp}.zip",
+        )
+        response.headers["X-Missing-Files"] = str(missing)
+        return response
 
     @app.get("/api/history/<record_id>")
     def history_detail(record_id: str):

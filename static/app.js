@@ -34,6 +34,8 @@
     const historyTotal = document.getElementById("historyTotal");
     const historyPrev = document.getElementById("historyPrev");
     const historyNext = document.getElementById("historyNext");
+    const historySelectAll = document.getElementById("historySelectAll");
+    const historySelected = document.getElementById("historySelected");
     const historyDetail = document.getElementById("historyDetail");
     const detailTitle = document.getElementById("detailTitle");
     const detailBody = document.getElementById("detailBody");
@@ -512,6 +514,13 @@
     });
 
     const historyState = { page: 1, pageSize: 12, mediaType: "", dateFrom: "", dateTo: "", keyword: "" };
+    const historyPicked = new Set();
+
+    const syncPicked = () => {
+        historySelected.textContent = `已选 ${historyPicked.size} 项`;
+        const boxes = historyList.querySelectorAll(".history-pick");
+        historySelectAll.checked = boxes.length > 0 && [...boxes].every((box) => box.checked);
+    };
 
     const historyQuery = () => {
         const params = new URLSearchParams({
@@ -596,6 +605,7 @@
 
         if (!items.length) {
             historyList.innerHTML = `<div class="history-empty">没有符合条件的检测记录。</div>`;
+            syncPicked();
             return;
         }
         historyList.innerHTML = items.map((item) => {
@@ -604,12 +614,21 @@
             const classes = item.selected_classes?.length ? item.selected_classes.join(", ") : "全部类别";
             const model = item.model ? ` · ${item.model}` : "";
             return `<article class="history-item">
+                <div class="history-pick-cell"><input type="checkbox" class="history-pick" value="${item.id}" ${historyPicked.has(item.id) ? "checked" : ""}></div>
                 <div class="history-thumb">${thumbnail}</div>
                 <div class="history-info"><strong title="${escapeHtml(item.original_name)}">${escapeHtml(item.original_name)}</strong><span>${escapeHtml(item.created_at)} · ${escapeHtml(classes)} · ${escapeHtml(item.device)}${escapeHtml(model)}</span></div>
                 <div class="history-stat"><b>${item.detection_count}</b> ${isImage ? "个目标" : "个检测框"}</div>
                 <div class="history-actions"><a href="${item.result_url}" target="_blank" rel="noreferrer">查看</a><a href="${item.download_url}" download>下载</a><button type="button" data-detail="${item.id}">详情</button><button type="button" data-delete="${item.id}">删除</button></div>
             </article>`;
         }).join("");
+        historyList.querySelectorAll(".history-pick").forEach((box) => {
+            box.addEventListener("change", () => {
+                if (box.checked) historyPicked.add(box.value);
+                else historyPicked.delete(box.value);
+                syncPicked();
+            });
+        });
+        syncPicked();
         historyList.querySelectorAll("[data-detail]").forEach((button) => {
             button.addEventListener("click", () => loadHistoryDetail(button.dataset.detail));
         });
@@ -671,6 +690,49 @@
     historyPrev.addEventListener("click", () => loadHistory(Math.max(1, historyState.page - 1)));
     historyNext.addEventListener("click", () => loadHistory(historyState.page + 1));
     document.getElementById("detailClose").addEventListener("click", () => historyDetail.classList.add("hidden"));
+
+    historySelectAll.addEventListener("change", () => {
+        historyList.querySelectorAll(".history-pick").forEach((box) => {
+            box.checked = historySelectAll.checked;
+            if (box.checked) historyPicked.add(box.value);
+            else historyPicked.delete(box.value);
+        });
+        syncPicked();
+    });
+
+    document.getElementById("historyBulkDelete").addEventListener("click", async () => {
+        const ids = [...historyPicked];
+        if (!ids.length) {
+            showToast("请先勾选要删除的记录。");
+            return;
+        }
+        if (!window.confirm(`确定删除选中的 ${ids.length} 条记录吗？结果文件会一并清理。`)) return;
+        try {
+            const response = await fetch("/api/history/batch-delete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ids }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "批量删除失败。");
+            historyPicked.clear();
+            historyDetail.classList.add("hidden");
+            showToast(`已删除 ${data.deleted} 条记录。`);
+            loadHistory();
+        } catch (error) {
+            showToast(error.message || "批量删除失败。");
+        }
+    });
+
+    document.getElementById("historyBulkPackage").addEventListener("click", () => {
+        const ids = [...historyPicked];
+        const query = ids.length ? `ids=${encodeURIComponent(ids.join(","))}` : historyQuery();
+        window.location.href = `/api/history/package?${query}`;
+    });
+
+    document.getElementById("historyExport").addEventListener("click", () => {
+        window.location.href = `/api/history/export?${historyQuery()}`;
+    });
     document.getElementById("historyNav").addEventListener("click", () => document.getElementById("historyPanel").scrollIntoView({ behavior: "smooth" }));
     newTaskButton.addEventListener("click", () => {
         clearSelectedFile();
