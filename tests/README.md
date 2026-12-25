@@ -1,8 +1,7 @@
 # 测试说明
 
 本目录是「设备端目标检测系统」的自动化测试套件，覆盖后端接口、前端静态资源、
-训练链脚本三部分。共 **178 个用例**，在本机（RTX 4070 Laptop / Python 3.13）
-全量运行约 **33 秒**。
+训练链脚本三部分。共 **203 个用例**，全量运行约 **20～35 秒**（随机器与显卡不同；Python 3.13 环境）。
 
 ## 运行方式
 
@@ -118,7 +117,7 @@ python -m pytest --durations=10
 | `test_result_file_is_kept` | 结果文件保留且非空 |
 | `test_app_module_database_path_is_temp` | 守住隔离底线（不写真实数据库） |
 
-### 4. `test_api_detect_video.py` — 视频异步任务（10 个）
+### 4. `test_api_detect_video.py` — 视频异步任务（11 个）
 
 | 测试项 | 验证内容 |
 | --- | --- |
@@ -132,6 +131,7 @@ python -m pytest --durations=10
 | `test_video_upload_temp_file_removed` | 任务结束后清理上传文件 |
 | `test_corrupt_video_reports_error` | 扩展名合法但内容损坏 → 任务转 error，不产生结果文件 |
 | `test_jobs_registry_is_cleared_between_tests` | 验证夹具隔离 |
+| `test_video_queue_runs_one_job_at_a_time` | 并发提交 3 个视频时，任意时刻 processing 数 ≤ 1 |
 
 ### 5. `test_api_history.py` — 历史记录（9 个）
 
@@ -147,7 +147,41 @@ python -m pytest --durations=10
 | `test_delete_is_idempotent_only_first_time` | 重复删除第二次返回 404 |
 | `test_history_survives_missing_result_file` | 结果文件被手工删掉后列表仍可用 |
 
-### 6. `test_security_edges.py` — 安全与异常输入（23 个）
+### 6. `test_history_pagination.py` — 历史分页、筛选与详情（16 个）
+
+| 测试项 | 验证内容 |
+| --- | --- |
+| `test_history_returns_pagination_metadata` | 返回 page、page_size、total、pages |
+| `test_history_second_page_contains_rest` | 第二页返回剩余记录 |
+| `test_history_page_beyond_range_is_empty` | 超范围页返回空列表而非报错 |
+| `test_history_filters_by_media_type` | 按 image / video 筛选 |
+| `test_history_filters_by_keyword` | 文件名关键词筛选 |
+| `test_history_filters_by_date_range` | 起止日期筛选 |
+| `test_history_rejects_invalid_media_type` | 非法类型返回 400 |
+| `test_history_rejects_invalid_date` | 非法日期返回 400 |
+| `test_history_detail_returns_record` | 详情返回完整记录 |
+| `test_history_detail_marks_missing_result_file` | 结果文件缺失时标记 missing |
+| `test_history_detail_missing_record_returns_404` | 详情不存在返回 404 |
+| `test_history_indexes_are_created` | 三个查询索引已建立 |
+| `test_detail_returns_objects_for_image` | 图片详情返回逐框清单 |
+| `test_detail_objects_for_video_stay_summary_only` | 视频只给汇总、不落逐框 |
+| `test_detail_marks_truncated_when_boxes_exceed_cap` | 超过 50 个框时标记 truncated |
+| `test_detail_without_objects_still_works` | 旧记录无 objects 字段仍可读 |
+
+### 7. `test_history_bulk.py` — 批量删除、导出与打包（8 个）
+
+| 测试项 | 验证内容 |
+| --- | --- |
+| `test_batch_delete_removes_records_and_files` | 批量删除同时清理结果文件 |
+| `test_batch_delete_reports_missing_ids` | 回报不存在的记录 ID |
+| `test_batch_delete_rejects_bad_payload` | 空列表 / 非法类型 / 超 200 条返回 400 |
+| `test_export_csv_contains_header_and_rows` | CSV 表头与行数正确（带 BOM） |
+| `test_export_csv_respects_filters` | 导出遵循当前筛选条件 |
+| `test_package_zip_contains_results_and_manifest` | zip 含结果文件与 manifest.csv |
+| `test_package_marks_missing_result_files` | 缺失文件计入 X-Missing-Files |
+| `test_package_without_records_returns_400` | 无可打包记录返回 400 |
+
+### 8. `test_security_edges.py` — 安全与异常输入（23 个）
 
 | 测试项 | 验证内容 |
 | --- | --- |
@@ -164,7 +198,7 @@ python -m pytest --durations=10
 | `test_classes_endpoint_never_returns_traceback` | 错误响应不泄漏调用栈 |
 | `test_two_image_requests_do_not_interfere` | 连续两次检测的 id 与结果文件互不覆盖 |
 
-### 7. `test_frontend_static.py` — 前端一致性（9 个）
+### 9. `test_frontend_static.py` — 前端一致性（9 个）
 
 | 测试项 | 验证内容 |
 | --- | --- |
@@ -178,7 +212,7 @@ python -m pytest --durations=10
 | `test_template_has_no_leaked_debug_output` | 模板无调试输出 |
 | `test_css_defines_variables_and_balanced_braces` | 使用 CSS 变量、大括号成对 |
 
-### 8. `test_training_scripts.py` — 训练链纯逻辑（21 个）
+### 10. `test_training_scripts.py` — 训练链纯逻辑（21 个）
 
 | 测试项 | 验证内容 |
 | --- | --- |

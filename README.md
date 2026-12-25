@@ -177,7 +177,7 @@ http://127.0.0.1:5000/api/health
 
 ## 测试
 
-项目带一套自动化测试，共 **178 个用例**，本机（RTX 4070 Laptop）全量运行约 **33 秒**。
+项目带一套自动化测试，共 **203 个用例**，全量运行约 **20～35 秒**（随机器与显卡不同，RTX 4070 Laptop 约 20 秒、RTX 4060 Laptop 约 33 秒）。
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -192,8 +192,10 @@ python -m pytest
 | `test_unit_functions.py` | 59 | 置信度夹紧、扩展名白名单、模型白名单、类别筛选、路径防护、数据库迁移 |
 | `test_api_pages.py` | 22 | 首页渲染、`/api/health`、`/api/classes`、静态资源、404 处理 |
 | `test_api_detect_image.py` | 25 | 图片检测主流程、类别筛选、参数边界、多模型切换、临时文件清理 |
-| `test_api_detect_video.py` | 10 | 异步任务提交、进度单调、产出可播、损坏视频转 error |
+| `test_api_detect_video.py` | 11 | 异步任务提交、进度单调、产出可播、损坏视频转 error、单工作线程串行 |
 | `test_api_history.py` | 9 | 记录写入、倒序、50 条上限、删除联动清理结果文件 |
+| `test_history_pagination.py` | 16 | 分页边界、类型/时间/关键词筛选、详情与逐框清单 |
+| `test_history_bulk.py` | 8 | 批量删除、CSV 导出、结果打包、缺失文件计数 |
 | `test_security_edges.py` | 23 | 非法文件类型、超大上传、文件名注入、路径穿越、模型标识白名单 |
 | `test_frontend_static.py` | 9 | JS 引用的元素 ID / 类名与 HTML、CSS 的一致性 |
 | `test_training_scripts.py` | 21 | VOC→YOLO 标注转换、设备选择、产物收集、指标抽取 |
@@ -224,7 +226,7 @@ software/
 ├── requirements.txt       # Python 依赖
 ├── requirements-dev.txt   # 测试依赖（pytest）
 ├── pytest.ini             # pytest 配置
-├── tests/                 # 自动化测试，178 个用例
+├── tests/                 # 自动化测试，203 个用例
 │   ├── conftest.py        # 公共夹具：临时目录、独立数据库、测试素材
 │   ├── README.md          # 用例清单与覆盖说明
 │   └── test_*.py          # 按模块划分的 8 个测试文件
