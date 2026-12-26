@@ -133,6 +133,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .objects-table th { padding: 6px 8px; color: #52675a; background: #eef5ea; border: 1px solid #dfe9da; font-weight: 600; text-align: left; }
 .objects-table td { padding: 5px 8px; color: var(--ink); border: 1px solid #edf2ea; }
 .objects-table tr:nth-child(even) td { background: #fafcf8; }
+/* 逐框清单直接挂在 .detail-grid 下，需横跨整行，避免被挤进单列 */
+.detail-grid > .objects-note,
+.detail-grid > .objects-table { grid-column: 1 / -1; }
 
 /* 历史记录批量操作 */
 .history-bulk { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; padding: 8px 10px; color: #5d6f62; border: 1px dashed #dfe9da; border-radius: 10px; font-size: 11px; }
