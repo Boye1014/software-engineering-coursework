@@ -256,7 +256,13 @@ def process_image(
 
 
 def _mux_original_audio(input_path: Path, silent_video_path: Path, output_path: Path) -> None:
-    """Mux the source audio track onto the annotated video using bundled FFmpeg."""
+    """Mux the source audio track onto the annotated video using bundled FFmpeg.
+
+    The intermediate video written by OpenCV uses the "mp4v" (MPEG-4 Part 2) codec,
+    which Chromium-based browsers cannot decode: the <video> element then plays the
+    AAC track but shows no picture.  Re-encode the video stream to H.264 (yuv420p)
+    while muxing the audio so the result plays in every browser.
+    """
     try:
         from imageio_ffmpeg import get_ffmpeg_exe
 
@@ -281,7 +287,15 @@ def _mux_original_audio(input_path: Path, silent_video_path: Path, output_path: 
         "-map",
         "1:a:0?",
         "-c:v",
-        "copy",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-pix_fmt",
+        "yuv420p",
+        "-vf",
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2",
         "-c:a",
         "aac",
         "-b:a",

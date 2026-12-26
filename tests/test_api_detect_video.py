@@ -43,7 +43,7 @@ def test_video_job_completes(client, short_clip, wait_job):
     assert final["elapsed_seconds"] >= 0
 
 
-def test_video_result_is_playable(client, short_clip, wait_job):
+def test_video_result_is_playable(client, short_clip, wait_job, tmp_path):
     job_id = _submit(client, short_clip, conf="0.4").get_json()["job_id"]
     final = wait_job(job_id)
 
@@ -54,6 +54,23 @@ def test_video_result_is_playable(client, short_clip, wait_job):
     download = client.get(final["download_url"])
     assert download.status_code == 200
     assert "attachment" in download.headers["Content-Disposition"]
+
+    # 结果视频必须是浏览器能解码的 H.264；mp4v(mpeg4) 会让 Chrome 只放声音不出画面
+    import subprocess
+    import imageio_ffmpeg
+
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    result_file = tmp_path / "result.mp4"
+    result_file.write_bytes(media.data)
+    probe = subprocess.run([ffmpeg, "-hide_banner", "-i", str(result_file)],
+                           capture_output=True, text=True, encoding="utf-8", errors="ignore")
+    assert "Video: h264" in probe.stderr, "结果视频须为 H.264 编码（浏览器可播放）"
+
+    frame = tmp_path / "frame.png"
+    decode = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                             "-i", str(result_file), "-frames:v", "1", str(frame)],
+                            capture_output=True, text=True)
+    assert decode.returncode == 0 and frame.stat().st_size > 1000, "结果视频应能解出画面"
 
 
 def test_video_progress_is_monotonic(client, short_clip):
