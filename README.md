@@ -229,12 +229,13 @@ software/
 ├── tests/                 # 自动化测试，203 个用例
 │   ├── conftest.py        # 公共夹具：临时目录、独立数据库、测试素材
 │   ├── README.md          # 用例清单与覆盖说明
-│   └── test_*.py          # 按模块划分的 8 个测试文件
+│   └── test_*.py          # 按模块划分的 10 个测试文件
 ├── yolo11m.pt             # 从 GitHub Release 下载后放在根目录
 ├── test_images/           # 图片测试素材及来源说明
 ├── test_videos/           # 视频测试素材及来源说明
 ├── test_yolo.py           # 单张图片独立测试脚本
 ├── 训练.md                 # 训练与系统改造的工作记录、验证清单和遗留问题
+├── docs/                  # 四份交付报告：需求、概要、详细、测试合订本
 ├── training/              # 训练链：数据集构建、训练脚本、产物与说明
 │   ├── prepare_data.py    # VOC2007 下载 + XML 转 YOLO + 四类过滤 + 切分
 │   ├── prepare_coco12.py  # COCO2017-val + VOC2007 合并，构建 12 类数据集
@@ -242,7 +243,7 @@ software/
 │   ├── compare_models.py  # 三模型同台评测（标签 ID 重映射回 COCO）
 │   ├── README.md          # 训练流程与结果分析
 │   └── artifacts/         # 训练曲线、混淆矩阵、PR 曲线等
-├── models/                # 自训权重与指标 JSON（权重本身不进仓库）
+├── models/                # 自训权重与指标 JSON（traffic*.pt 随仓库提交）
 ├── datasets/              # 数据集缓存与构建结果，运行时自动生成
 ├── uploads/               # 临时上传目录，运行时自动创建
 ├── results/               # 检测结果目录，运行时自动创建
